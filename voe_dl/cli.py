@@ -3,9 +3,8 @@ import os
 import pathlib
 import signal
 import sys
-import time
 
-from voe_dl.abort import _global_stop_event, delpartfiles, prompt_partial_file_cleanup, signal_handler
+from voe_dl.abort import PartialFiles, _global_stop_event, prompt_partial_file_cleanup, signal_handler
 from voe_dl.downloader import download, list_dl
 from voe_dl.http_client import session
 from voe_dl.piping import PIPED
@@ -75,31 +74,16 @@ def main():
             print("Proxy url is invalid. Use -h for Help")  # advise the user that the proxy url is invalid
             quit()
 
-    if args.is_list:
-        list_dl(args.target, args)
-    else:
-        print("[*] Press Ctrl+C to abort download")
-        result = False
-        try:
-            result = download(args.target, args, _global_stop_event)
-        except KeyboardInterrupt:
-            print("\n[!] KeyboardInterrupt - Aborting download...")
-            _global_stop_event.set()
-        finally:
-            if _global_stop_event.is_set():
-                time.sleep(0.5)
-                print("[*] Abort complete.")
-
-                # Flush output streams to avoid interleaved output
-                sys.stdout.flush()
-                sys.stderr.flush()
-
-                # Ask user what to do with partial downloads
-                prompt_partial_file_cleanup()
-            elif result:
-                # only delete the .part file if the download succeeded
-                if not PIPED:
-                    print("[*] Cleaning up temporary files...")
-                delpartfiles()
-            else:
-                print("[!] Download did not complete successfully - keeping .part file so it can be resumed.")
+    args.partials = None if args.dry_run or PIPED else PartialFiles(args.output_dir)
+    try:
+        if args.is_list:
+            list_dl(args.target, args)
+        else:
+            print("[*] Press Ctrl+C to abort download")
+            if not download(args.target, args, _global_stop_event):
+                print("[!] Download did not complete successfully.")
+    except KeyboardInterrupt:
+        _global_stop_event.set()
+    finally:
+        if _global_stop_event.is_set():
+            prompt_partial_file_cleanup(args.partials)

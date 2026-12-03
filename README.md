@@ -129,9 +129,7 @@ voe-dl -l links.txt --dry-run
 ```
 
 ### Aborting Downloads
-Press `Ctrl+C` to gracefully abort downloads. You'll be prompted to either:
-- **Keep** `.part` files to resume later
-- **Delete** `.part` files to start fresh next time
+Press `Ctrl+C` to stop downloads. In a terminal, you can keep or delete new partial files from the interrupted transfers. Press Enter to keep them for resume. Earlier partial files are preserved.
 
 ### Piped Output
 When stdout is piped, `voe-dl` resolves the video and prints only the direct download link instead of downloading it:

@@ -12,7 +12,7 @@ import requests
 from bs4 import BeautifulSoup
 from yt_dlp import YoutubeDL
 
-from voe_dl.abort import DownloadAbortedException, _global_stop_event, delpartfiles, prompt_partial_file_cleanup
+from voe_dl.abort import DownloadAbortedException, _global_stop_event
 from voe_dl.http_client import USER_AGENTS, get_browser_headers, session
 from voe_dl.naming import extract_episode_tag, generate_custom_filename
 from voe_dl.piping import PIPED, flush_piped_link
@@ -122,34 +122,9 @@ def list_dl(doc, args):
         print("\n[!] KeyboardInterrupt - Aborting all downloads...")
         _global_stop_event.set()
     finally:
-        # Forcefully shutdown the executor
         if executor:
-            if _global_stop_event.is_set():
-                print("[*] Shutting down executor...")
-                # Cancel pending futures first
-                for future in futures:
-                    future.cancel()
-                # Wait a moment for running threads to notice stop_event
-                time.sleep(2)
-                # Then shutdown without waiting for stragglers
-                executor.shutdown(wait=False, cancel_futures=True)
-                print("[*] Abort complete.")
-
-                # Flush output streams to avoid interleaved output from threads
-                sys.stdout.flush()
-                sys.stderr.flush()
-
-                # Ask user what to do with partial downloads
-                prompt_partial_file_cleanup()
-            else:
-                # Normal shutdown - wait for completion
-                executor.shutdown(wait=True)
-                # only delete .part files if nothing failed
-                if failed_count == 0:
-                    print("[*] Cleaning up temporary files...")
-                    delpartfiles()
-                else:
-                    print(f"[!] {failed_count} download(s) failed - keeping .part files so they can be resumed.")
+            # Queued workers check the stop event on entry. Wait for active file handles to close.
+            executor.shutdown(wait=True)
 
 
 def _find_script_redirect(soup, url):
@@ -320,138 +295,54 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
                 print(f"[!] source_json content: {source_json}")
                 return
 
-            if "mp4" in source_json:
-                link = source_json["mp4"]
-                # Check if the link is base64 encoded
-                if isinstance(link, str) and (link.startswith("eyJ") or re.match(r'^[A-Za-z0-9+/=]+$', link)):
-                    try:
-                        link = base64.b64decode(link).decode("utf-8")
-                        print("[+] Successfully decoded base64 MP4 URL")
-                    except Exception as e:
-                        print(f"[!] Failed to decode base64: {e}")
-
-                # Ensure the link is a complete URL
-                if link.startswith("//"):
-                    link = "https:" + link
-
-                basename, ext = os.path.splitext(name)
-                if not ext:
-                    ext = ".mp4"
-                name = f"{basename}_SS{ext}" if not custom_name else f"{custom_name}{ext}"
-
-                if PIPED:
-                    flush_piped_link(link)
-                    return True
-
-                # Check for abort before starting download
-                if stop_event and stop_event.is_set():
-                    print(f"[!] Download aborted before starting MP4 download: {URL}")
-                    return False
-
-                print(f"[*] Downloading MP4 stream: {link}")
-                if dry_run:
-                    print(f"[Dry Run] Would download: {link} to {name}")
-                    return True
-                else:
-                    # Progress hook to check for abort
-                    def progress_hook(d):
-                        if stop_event and stop_event.is_set():
-                            raise DownloadAbortedException("Download aborted by user")
-
-                    ydl_opts = {
-                        'outtmpl': os.path.join(args.output_dir, name),
-                        'quiet': False,
-                        'no_warnings': False,
-                        'http_headers': headers,
-                        'progress_hooks': [progress_hook],
-                        'proxy': args.proxy,
-                        'retries': STREAM_RETRY_COUNT,
-                        'fragment_retries': STREAM_RETRY_COUNT,
-                        'retry_sleep_functions': STREAM_RETRY_SLEEP_FUNCTIONS,
-                    }
-                    with YoutubeDL(ydl_opts) as ydl:
-                        try:
-                            ydl.download([link])
-                            return True
-                        except DownloadAbortedException:
-                            # Re-raise abort exception to be handled by caller
-                            raise
-                        except Exception as e:
-                            # Check if it was aborted
-                            if stop_event and stop_event.is_set():
-                                print(f"[!] Download aborted during MP4 download: {URL}")
-                                return False
-                            print(f"[!] YoutubeDL error: {e}")
-                            return False
-            elif "hls" in source_json:
-                link = source_json["hls"]
-                # Check if the link is base64 encoded
-                if isinstance(link, str) and (link.startswith("eyJ") or re.match(r'^[A-Za-z0-9+/=]+$', link)):
-                    try:
-                        link = base64.b64decode(link).decode("utf-8")
-                        print("[+] Successfully decoded base64 HLS URL")
-                    except Exception as e:
-                        print(f"[!] Failed to decode base64: {e}")
-
-                # Ensure the link is a complete URL
-                if link.startswith("//"):
-                    link = "https:" + link
-
-                basename, ext = os.path.splitext(name)
-                if not ext:
-                    ext = ".mp4"  # HLS streams are typically downloaded as MP4
-                name = f"{basename}_SS{ext}" if not custom_name else f"{custom_name}{ext}"
-
-                if PIPED:
-                    flush_piped_link(link)
-                    return True
-
-                # Check for abort before starting download
-                if stop_event and stop_event.is_set():
-                    print(f"[!] Download aborted before starting HLS download: {URL}")
-                    return False
-
-                print(f"[*] Downloading HLS stream: {link}")
-                if dry_run:
-                    print(f"[Dry Run] Would download: {link} to {name}")
-                    return True
-                else:
-                    # Progress hook to check for abort
-                    def progress_hook(d):
-                        if stop_event and stop_event.is_set():
-                            raise DownloadAbortedException("Download aborted by user")
-
-                    ydl_opts = {
-                        'outtmpl': os.path.join(args.output_dir, name),
-                        'quiet': False,
-                        'no_warnings': False,
-                        'http_headers': headers,
-                        'progress_hooks': [progress_hook],
-                        'proxy': args.proxy,
-                        'retries': STREAM_RETRY_COUNT,
-                        'fragment_retries': STREAM_RETRY_COUNT,
-                        'retry_sleep_functions': STREAM_RETRY_SLEEP_FUNCTIONS,
-                    }
-                    with YoutubeDL(ydl_opts) as ydl:
-                        try:
-                            ydl.download([link])
-                            return True
-                        except DownloadAbortedException:
-                            # Re-raise abort exception to be handled by caller
-                            raise
-                        except Exception as e:
-                            # Check if it was aborted
-                            if stop_event and stop_event.is_set():
-                                print(f"[!] Download aborted during HLS download: {URL}")
-                                return False
-                            print(f"[!] YoutubeDL error: {e}")
-                            return False
-            else:
-                print("[!] Could not find downloadable URL. The site might have changed.")
-                print(f"Available keys in source_json: {list(source_json.keys())}")
-                for key, value in source_json.items():
-                    print(f"{key}: {value}")
+            kind = next((key for key in ("mp4", "hls") if key in source_json), None)
+            if kind is None:
+                print(f"[!] No downloadable source among {list(source_json)}")
                 return False
+            link = source_json[kind]
+            if isinstance(link, str) and (link.startswith("eyJ") or re.match(r'^[A-Za-z0-9+/=]+$', link)):
+                try:
+                    link = base64.b64decode(link).decode("utf-8")
+                except (ValueError, UnicodeError) as error:
+                    print(f"[!] Failed to decode base64: {error}")
+            if link.startswith("//"):
+                link = "https:" + link
+
+            basename, ext = os.path.splitext(name)
+            ext = ext or ".mp4"
+            name = f"{basename}_SS{ext}" if not custom_name else f"{custom_name}{ext}"
+            if PIPED:
+                flush_piped_link(link)
+                return True
+            if stop_event and stop_event.is_set():
+                return False
+            if dry_run:
+                print(f"[Dry Run] Would download: {link} to {name}")
+                return True
+
+            partials = getattr(args, 'partials', None)
+
+            def progress_hook(progress):
+                if stop_event and stop_event.is_set():
+                    if partials is not None:
+                        partials.record(progress)
+                    raise DownloadAbortedException("Download aborted by user")
+
+            print(f"[*] Downloading {kind.upper()} stream: {link}")
+            ydl_opts = {
+                'outtmpl': os.path.join(args.output_dir, name),
+                'quiet': False,
+                'no_warnings': False,
+                'http_headers': headers,
+                'progress_hooks': [progress_hook],
+                'proxy': args.proxy,
+                'retries': STREAM_RETRY_COUNT,
+                'fragment_retries': STREAM_RETRY_COUNT,
+                'retry_sleep_functions': STREAM_RETRY_SLEEP_FUNCTIONS,
+            }
+            with YoutubeDL(ydl_opts) as ydl:
+                ydl.download([link])
+                return True
         except KeyError as e:
             print(f"[!] KeyError: {e}")
             print("[!] Could not find downloadable URL. The site might have changed.")
