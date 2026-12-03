@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Parallel downloads have a live row per active video with transfer progress and estimated time remaining. Use `--no-progress` for plain logs or `--progress always` to send the live display to stderr even when capturing output.
+- `--force-download` saves videos when stdout is piped or captured. The default pipe output is one resolved media URL per line. [#68](https://github.com/p4ul17/voe-dl/issues/68)
+- `--quality best` compares the resolution of an allowed direct MP4 and the HLS playlist when ffprobe is available.
+
+### Changed
+
+- Normal logs show download outcomes. Use `-v` or `--verbose` for resolver and backend diagnostics.
+- The CLI returns `1` for failed transfers or unreadable lists, `2` for invalid arguments, and `130` for an interrupted run. One failed item makes the batch fail. [#53](https://github.com/p4ul17/voe-dl/issues/53)
+
+### Fixed
+
+- Embedded player settings take priority over page scripts and unrelated media URLs. The resolver uses HLS when VOE disables direct access and retries filename-style VOE URLs by file ID after a 404. [#71](https://github.com/p4ul17/voe-dl/pull/71)
+- Successful downloads, dry runs, and link resolution preserve unrelated partial files. Interactive abort cleanup is limited to new files from interrupted transfers.
+
+---
+
 ## [v1.9.0] - Modularization
 **Release Date**: 2026-08-01
 
