@@ -37,6 +37,27 @@ class PlayerResolutionTests(unittest.TestCase):
                 matches = (method(soup, html, 'https://voe.sx/e/abcdefghijkl') for method in SOURCE_METHODS)
                 self.assertEqual(next(filter(None, matches)), expected)
 
+    def test_only_redirect_when_player_config_is_absent(self):
+        playlist = 'https://cdn.example/master.m3u8'
+        watch = 'https://voe.sx/e/abcdefghijkl'
+        mirror = 'https://mirror.example/e/abcdefghijkl'
+        redirect = f"<script>window.location.href = '{mirror}';</script>"
+        for first_html, expected_urls in [
+            (player_page({'source': playlist}) + redirect, [watch]),
+            (redirect, [watch, mirror]),
+        ]:
+            with self.subTest(expected_urls=expected_urls):
+                first, second = Response(), Response()
+                first.status_code = second.status_code = 200
+                first._content = first_html.encode()
+                second._content = player_page({'source': playlist}).encode()
+                with patch.object(downloader.session, 'get', side_effect=[first, second]) as get, \
+                        patch.object(downloader.time, 'sleep'), patch.object(downloader, 'PIPED', True), \
+                        patch.object(downloader, 'flush_piped_link') as emit:
+                    self.assertTrue(downloader.download(watch, SimpleNamespace()))
+                self.assertEqual([call.args[0] for call in get.call_args_list], expected_urls)
+                emit.assert_called_once_with(playlist)
+
     def test_filename_404_retries_only_the_short_voe_url(self):
         for prefix in ('/', '/e/'):
             with self.subTest(prefix=prefix):

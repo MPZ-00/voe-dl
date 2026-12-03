@@ -9,9 +9,9 @@ from . import (
     method8_obfuscated_json,
 )
 
-SOURCE_METHODS = [
-    # Current player pages also contain decoy media URLs in unrelated scripts.
-    method8_obfuscated_json.find_sources,
+find_player_sources = method8_obfuscated_json.find_sources
+
+FALLBACK_SOURCE_METHODS = [
     method1_var_sources.find_sources,
     method2_script_patterns.find_sources,
     method3_video_tags.find_sources,
@@ -20,3 +20,5 @@ SOURCE_METHODS = [
     method6_a168c.find_sources,
     method7_mkgma.find_sources,
 ]
+
+SOURCE_METHODS = [find_player_sources, *FALLBACK_SOURCE_METHODS]

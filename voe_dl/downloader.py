@@ -16,7 +16,7 @@ from voe_dl.abort import DownloadAbortedException, _global_stop_event, delpartfi
 from voe_dl.http_client import USER_AGENTS, get_browser_headers, session
 from voe_dl.naming import extract_episode_tag, generate_custom_filename
 from voe_dl.piping import PIPED, flush_piped_link
-from voe_dl.sources import SOURCE_METHODS
+from voe_dl.sources import FALLBACK_SOURCE_METHODS, find_player_sources
 from voe_dl.sources.iframe_fallback import find_iframe_url
 
 # yt-dlp retries a dropped connection this many times before giving up
@@ -152,6 +152,33 @@ def list_dl(doc, args):
                     print(f"[!] {failed_count} download(s) failed - keeping .part files so they can be resumed.")
 
 
+def _find_script_redirect(soup, url):
+    redirect_patterns = [
+        "window.location.href = '",
+        "window.location = '",
+        "location.href = '",
+        "window.location.replace('",
+        "window.location.assign('",
+        "window.location=\"",
+        "window.location.href=\""
+    ]
+
+    # Check for redirects in any script tag
+    script_tags = soup.find_all('script')
+    for script in script_tags:
+        if script.string:
+            for pattern in redirect_patterns:
+                if pattern in script.string:
+                    L = len(pattern)
+                    i0 = script.string.find(pattern)
+                    closing_quote = "'" if pattern.endswith("'") else "\""
+                    i1 = script.string.find(closing_quote, i0 + L)
+                    if i1 > i0:
+                        redirect_url = script.string[i0 + L:i1].strip()
+                        return urljoin(url, redirect_url)
+    return None
+
+
 def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
     """
     Download a video from the given URL.
@@ -228,33 +255,13 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
 
         soup = BeautifulSoup(html_page.content, 'html.parser')
 
-        #print(html_page.text)
-
-        redirect_patterns = [
-            "window.location.href = '",
-            "window.location = '",
-            "location.href = '",
-            "window.location.replace('",
-            "window.location.assign('",
-            "window.location=\"",
-            "window.location.href=\""
-        ]
-
-        # Check for redirects in any script tag
-        script_tags = soup.find_all('script')
-        for script in script_tags:
-            if script.string:
-                for pattern in redirect_patterns:
-                    if pattern in script.string:
-                        L = len(pattern)
-                        i0 = script.string.find(pattern)
-                        closing_quote = "'" if pattern.endswith("'") else "\""
-                        i1 = script.string.find(closing_quote, i0 + L)
-                        if i1 > i0:
-                            redirect_url = script.string[i0 + L:i1].strip()
-                            redirect_url = urljoin(URL, redirect_url)
-                            print(f"[*] Detected redirect to: {redirect_url}")
-                            return download(redirect_url, args, stop_event, visited_urls, redirect_depth + 1)
+        page_url = html_page.url or URL
+        source_json = find_player_sources(soup, html_page.text, page_url)
+        if not source_json:
+            redirect_url = _find_script_redirect(soup, page_url)
+            if redirect_url:
+                print(f"[*] Detected redirect to: {redirect_url}")
+                return download(redirect_url, args, stop_event, visited_urls, redirect_depth + 1)
 
         # Try multiple methods to find the title
         name = None
@@ -281,15 +288,15 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
             print("Using default file name: " + name)
 
         # Enhanced source detection - try each method in turn until one succeeds
-        source_json = None
-        for find_sources in SOURCE_METHODS:
-            source_json = find_sources(soup, html_page.text, URL)
-            if source_json:
-                break
+        if not source_json:
+            for find_sources in FALLBACK_SOURCE_METHODS:
+                source_json = find_sources(soup, html_page.text, page_url)
+                if source_json:
+                    break
 
         # If we still don't have sources, try to find any iframe that might contain the video
         if not source_json:
-            iframe_url = find_iframe_url(soup, URL)
+            iframe_url = find_iframe_url(soup, page_url)
             if iframe_url:
                 print(f"[*] Found iframe, following to: {iframe_url}")
                 return download(iframe_url, args, stop_event, visited_urls, redirect_depth + 1)
