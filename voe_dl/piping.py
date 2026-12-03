@@ -1,16 +1,35 @@
+import os
 import sys
-from io import StringIO
-
-# When stdout is piped, buffer all print() output and only emit the
-# resolved download link at the end (ported from upstream PR #52 by @Czer0xx)
-PIPED = not sys.stdout.isatty()
-if PIPED:
-    sys.stdout_real = sys.stdout
-    sys.stdout = StringIO()
+import threading
+from contextlib import contextmanager, redirect_stdout
 
 
-def flush_piped_link(url):
-    """Restore the real stdout and write only the resolved link, for piped usage."""
-    sys.stdout = sys.stdout_real
-    sys.stdout.write(url + "\n")
-    sys.stdout.flush()
+@contextmanager
+def output_mode(force_download):
+    """Yield a link writer in pipe mode, or None for a normal download."""
+    output = sys.stdout
+    if output.isatty():
+        yield None
+        return
+    if force_download:
+        # A parent process reading the pipe should see progress while the transfer is running.
+        if hasattr(output, 'reconfigure'):
+            buffered = output.line_buffering
+            output.reconfigure(line_buffering=True)
+            try:
+                yield None
+            finally:
+                output.reconfigure(line_buffering=buffered)
+        else:
+            yield None
+        return
+
+    lock = threading.Lock()
+
+    def emit(link):
+        with lock:
+            output.write(link + "\n")
+            output.flush()
+
+    with open(os.devnull, 'w', encoding='utf-8') as quiet, redirect_stdout(quiet):
+        yield emit

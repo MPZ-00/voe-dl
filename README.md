@@ -141,6 +141,8 @@ When stdout is piped, `voe-dl` resolves the video and prints only the direct dow
 voe-dl -u https://voe.sx/yourvideo | xargs -I{} wget {}
 ```
 
+Use `--force-download` to save the video while a script or another program captures its output. For example, `voe-dl -u URL --force-download > download.log 2>&1` writes the transfer log to a file.
+
 ---
 
 ## 📂 Output

@@ -31,7 +31,7 @@ class ExitStatusTests(unittest.TestCase):
         page._content = b'<video src="https://cdn.example/video.mp4"></video>'
         args = SimpleNamespace(proxy=None, output_dir='.')
         with patch.object(downloader.session, 'get', return_value=page), \
-                patch.object(downloader, 'PIPED', False), patch.object(downloader.time, 'sleep'), \
+                patch.object(downloader.time, 'sleep'), \
                 patch.object(downloader, 'YoutubeDL') as ydl:
             backend = ydl.return_value.__enter__.return_value
             for code in (1, 0):

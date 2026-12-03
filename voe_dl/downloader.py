@@ -15,7 +15,6 @@ from yt_dlp import YoutubeDL
 from voe_dl.abort import DownloadAbortedException, _global_stop_event
 from voe_dl.http_client import USER_AGENTS, get_browser_headers, session
 from voe_dl.naming import extract_episode_tag, generate_custom_filename
-from voe_dl.piping import PIPED, flush_piped_link
 from voe_dl.sources import FALLBACK_SOURCE_METHODS, find_player_sources
 from voe_dl.sources.iframe_fallback import find_iframe_url
 
@@ -312,8 +311,9 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
             basename, ext = os.path.splitext(name)
             ext = ext or ".mp4"
             name = f"{basename}_SS{ext}" if not custom_name else f"{custom_name}{ext}"
-            if PIPED:
-                flush_piped_link(link)
+            emit_link = getattr(args, "emit_link", None)
+            if emit_link is not None:
+                emit_link(link)
                 return True
             if stop_event and stop_event.is_set():
                 return False

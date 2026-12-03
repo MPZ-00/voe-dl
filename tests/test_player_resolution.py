@@ -3,7 +3,7 @@ import codecs
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bs4 import BeautifulSoup
 from requests import Response
@@ -51,10 +51,10 @@ class PlayerResolutionTests(unittest.TestCase):
                 first.status_code = second.status_code = 200
                 first._content = first_html.encode()
                 second._content = player_page({'source': playlist}).encode()
+                emit = Mock()
                 with patch.object(downloader.session, 'get', side_effect=[first, second]) as get, \
-                        patch.object(downloader.time, 'sleep'), patch.object(downloader, 'PIPED', True), \
-                        patch.object(downloader, 'flush_piped_link') as emit:
-                    self.assertTrue(downloader.download(watch, SimpleNamespace()))
+                        patch.object(downloader.time, 'sleep'):
+                    self.assertTrue(downloader.download(watch, SimpleNamespace(emit_link=emit)))
                 self.assertEqual([call.args[0] for call in get.call_args_list], expected_urls)
                 emit.assert_called_once_with(playlist)
 
@@ -68,7 +68,7 @@ class PlayerResolutionTests(unittest.TestCase):
                 player._content = player_page({'source': 'https://cdn.example/master.m3u8'}).encode()
                 args = SimpleNamespace(name='episode', dry_run=True)
                 with patch.object(downloader.session, 'get', side_effect=[missing, player]) as get, \
-                        patch.object(downloader.time, 'sleep'), patch.object(downloader, 'PIPED', False):
+                        patch.object(downloader.time, 'sleep'):
                     self.assertTrue(downloader.download(original, args))
                 self.assertEqual([call.args[0] for call in get.call_args_list], [original, short + '?lang=en'])
 

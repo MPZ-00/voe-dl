@@ -7,7 +7,7 @@ import sys
 from voe_dl.abort import PartialFiles, _global_stop_event, prompt_partial_file_cleanup, signal_handler
 from voe_dl.downloader import download, list_dl
 from voe_dl.http_client import session
-from voe_dl.piping import PIPED
+from voe_dl.piping import output_mode
 
 
 def get_version_history():
@@ -44,12 +44,18 @@ def parse_arguments():
     parser.add_argument("--name", help="Base name for output files (used with --numbering or placeholders)")
     parser.add_argument("--numbering", action="store_true", help="Add S01E01-style numbering based on line order")
     parser.add_argument("--dry-run", action="store_true", help="Print actions without downloading")
+    parser.add_argument("--force-download", action="store_true", help="Download normally when stdout is piped or captured")
     return parser.parse_args()
 
 
 def main():
     args = parse_arguments()
+    with output_mode(args.force_download) as emit:
+        args.emit_link = emit
+        return run(args)
 
+
+def run(args):
     # Register signal handler once for the entire process
     signal.signal(signal.SIGINT, signal_handler)
     _global_stop_event.clear()
@@ -80,7 +86,7 @@ def main():
     args.partials = None
     success = False
     try:
-        if not (args.dry_run or PIPED):
+        if not (args.dry_run or args.emit_link):
             args.partials = PartialFiles(args.output_dir)
         if args.is_list:
             success = list_dl(args.target, args)
