@@ -3,6 +3,7 @@ import json
 import re
 
 from voe_dl.decoding import _rot13, _shift_chars
+from voe_dl.logging_setup import logger
 
 
 def find_sources(soup, html_text, url):
@@ -11,7 +12,7 @@ def find_sources(soup, html_text, url):
     https://github.com/p4ul17/voe-dl/issues/33#issuecomment-2807006973
     """
     source_json = None
-    print("[*] Searching for MKGMa sources...")
+    logger.debug("Searching for MKGMa sources...")
 
     MKGMa_pattern = r'MKGMa="(.*?)"'
     match = re.search(MKGMa_pattern, html_text, re.DOTALL)
@@ -33,24 +34,24 @@ def find_sources(soup, html_text, url):
 
                 if 'direct_access_url' in parsed_json:
                     source_json = {"mp4": parsed_json['direct_access_url']}
-                    print("[+] Found direct .mp4 URL in JSON.")
+                    logger.debug("Found direct .mp4 URL in JSON.")
                 elif 'source' in parsed_json:
                     source_json = {"hls": parsed_json['source']}
-                    print("[+] Found fallback .m3u8 URL in JSON.")
+                    logger.debug("Found fallback .m3u8 URL in JSON.")
 
             except json.JSONDecodeError:
-                print("[-] Decoded string is not valid JSON. Attempting fallback regex search...")
+                logger.debug("Decoded string is not valid JSON. Attempting fallback regex search...")
 
                 mp4_match = re.search(r'(https?://[^\s"]+\.mp4[^\s"]*)', decoded)
                 m3u8_match = re.search(r'(https?://[^\s"]+\.m3u8[^\s"]*)', decoded)
 
                 if mp4_match:
                     source_json = {"mp4": mp4_match.group(1)}
-                    print("[+] Found base64 encoded MP4 URL.")
+                    logger.debug("Found base64 encoded MP4 URL.")
                 elif m3u8_match:
                     source_json = {"hls": m3u8_match.group(1)}
-                    print("[+] Found base64 encoded HLS (m3u8) URL.")
+                    logger.debug("Found base64 encoded HLS (m3u8) URL.")
 
         except Exception as e:
-            print(f"[-] Error while decoding MKGMa string: {e}")
+            logger.debug(f"Error while decoding MKGMa string: {e}")
     return source_json

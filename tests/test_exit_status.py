@@ -38,3 +38,10 @@ class ExitStatusTests(unittest.TestCase):
                 backend.download.return_value = code
                 self.assertEqual(downloader.download('https://voe.sx/example', args), code == 0)
             self.assertFalse(ydl.call_args.args[0]['skip_unavailable_fragments'])
+
+    def test_interrupted_run_and_invalid_arguments(self):
+        with patch.object(sys, 'argv', ['voe-dl', '-u', 'ignored']), \
+                patch.object(cli, 'download', side_effect=KeyboardInterrupt):
+            self.assertEqual(cli.main(), 130)
+        with patch.object(sys, 'argv', ['voe-dl', '-l', 'unused.txt', '-w', '0']):
+            self.assertEqual(cli.main(), 2)

@@ -122,6 +122,8 @@ Set the number of parallel workers (default is 4):
 voe-dl -l links.txt -w 8
 ```
 
+A terminal shows a separate progress bar for each active video. Use `--no-progress` for plain logs. Add `-v` for resolver and backend details.
+
 ### Video Quality
 
 Use `--quality best` to compare an available direct MP4 and HLS playlist by video resolution using ffprobe. The higher measured resolution wins. If neither source can be measured or ffprobe is unavailable, the playlist is preferred. The default `--quality auto` uses the player settings without probing.
@@ -142,10 +144,10 @@ The CLI exits with `0` on success, `1` when a download or list read fails, `2` f
 ### Piped Output
 When stdout is piped, `voe-dl` resolves the video and prints only the direct download link instead of downloading it:
 ```bash
-voe-dl -u https://voe.sx/yourvideo | xargs -I{} wget {}
+voe-dl -u https://voe.sx/yourvideo | xargs -I{} yt-dlp "{}"
 ```
 
-Use `--force-download` to save the video while a script or another program captures its output. For example, `voe-dl -u URL --force-download > download.log 2>&1` writes the transfer log to a file.
+Use `--force-download` to save the video while a script or another program captures its output. For example, `voe-dl -u URL --force-download > download.log 2>&1` writes the transfer log to a file. Captured downloads use plain logs by default. Select `--progress always` to send animated rows to stderr when the receiving program supports terminal control sequences.
 
 ---
 
@@ -196,6 +198,11 @@ This will print all available options:
 --name                  Custom filename for downloaded videos
 --numbering             Enable episode numbering (S##E## format)
 --dry-run               Test download process without actually downloading
+--quality auto|best     Use player defaults or compare resolution
+--force-download        Download when stdout is piped or captured
+--progress MODE         auto, always, or never
+--no-progress           Disable progress bars
+-v, --verbose           Show resolver and backend diagnostics
 ```
 
 ---

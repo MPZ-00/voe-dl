@@ -2,6 +2,7 @@ import json
 import re
 
 from voe_dl.bait import is_bait_source
+from voe_dl.logging_setup import logger
 
 
 def find_sources(soup, html_text, url):
@@ -22,7 +23,7 @@ def find_sources(soup, html_text, url):
 
             # Check for "Bait" sources
             if is_bait_source(source):
-                print(f"[!] Ignoring bait source: {source}")
+                logger.debug(f"Ignoring bait source: {source}")
                 source_json = None
             else:
                 # Clean up JSON for parsing
@@ -30,8 +31,8 @@ def find_sources(soup, html_text, url):
                 replacementStr = ""
                 source = replacementStr.join(source.rsplit(strToReplace, 1))
                 source_json = json.loads(source)
-                print("[+] Found sources using var sources pattern")
+                logger.debug("Found sources using var sources pattern")
         except (ValueError, json.JSONDecodeError) as e:
-            print(f"[!] Error parsing sources: {e}")
+            logger.debug(f"Error parsing sources: {e}")
             source_json = None
     return source_json

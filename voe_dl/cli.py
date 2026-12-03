@@ -2,12 +2,13 @@ import argparse
 import os
 import pathlib
 import signal
-import sys
 
 from voe_dl.abort import PartialFiles, _global_stop_event, prompt_partial_file_cleanup, signal_handler
 from voe_dl.downloader import download, list_dl
 from voe_dl.http_client import session
-from voe_dl.piping import output_mode
+from voe_dl.logging_setup import cli_logging, logger
+from voe_dl.piping import link_writer
+from voe_dl.progress import download_progress
 
 
 def get_version_history():
@@ -47,14 +48,22 @@ def parse_arguments():
     parser.add_argument("--force-download", action="store_true", help="Download normally when stdout is piped or captured")
     parser.add_argument("--quality", choices=("auto", "best"), default="auto",
                         help="Use player defaults (auto) or compare video resolution (best)")
+    parser.add_argument("--progress", choices=("auto", "always", "never"), default="auto",
+                        help="Show transfer bars automatically, force them on stderr, or disable them")
+    parser.add_argument("--no-progress", dest="progress", action="store_const", const="never",
+                        help="Disable transfer bars")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Show resolver and backend diagnostics")
     return parser.parse_args()
 
 
 def main():
     args = parse_arguments()
-    with output_mode(args.force_download) as emit:
-        args.emit_link = emit
-        return run(args)
+    args.emit_link = link_writer(args.force_download)
+    downloading = args.emit_link is None and not args.dry_run
+    with download_progress(args.progress, downloading) as progress:
+        args.progress_display = progress
+        with cli_logging(args.verbose, args.emit_link is not None):
+            return run(args)
 
 
 def run(args):
@@ -64,10 +73,10 @@ def run(args):
 
     # validate output directory
     if not os.path.isdir(args.output_dir):
-        print(f"The output directory \"{args.output_dir}\" is not a valid folder.", file=sys.stderr)
+        logger.error(f"The output directory \"{args.output_dir}\" is not a valid folder.")
         return 2
     if args.is_list and args.workers < 1:
-        print("The worker count must be at least one.", file=sys.stderr)
+        logger.error("The worker count must be at least one.")
         return 2
 
     # assign proxy to requests session
@@ -82,7 +91,7 @@ def run(args):
                 "https": args.proxy,
             }
         else:
-            print("Proxy url is invalid. Use -h for Help", file=sys.stderr)
+            logger.error("Proxy url is invalid. Use -h for Help")
             return 2
 
     args.partials = None
@@ -93,17 +102,18 @@ def run(args):
         if args.is_list:
             success = list_dl(args.target, args)
         else:
-            print("[*] Press Ctrl+C to abort download")
+            logger.info("Press Ctrl+C to abort download")
             success = download(args.target, args, _global_stop_event)
             if not success:
-                print("[!] Download did not complete successfully.", file=sys.stderr)
+                logger.error("Download did not complete successfully.")
     except KeyboardInterrupt:
         _global_stop_event.set()
     except (OSError, UnicodeError) as error:
-        print(f"[!] {error}", file=sys.stderr)
+        logger.error(f"{error}")
     finally:
         if _global_stop_event.is_set():
             prompt_partial_file_cleanup(args.partials)
     if _global_stop_event.is_set():
+        logger.info("Download interrupted.")
         return 130
     return 0 if success else 1

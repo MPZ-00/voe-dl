@@ -3,7 +3,6 @@ import concurrent.futures
 import os
 import random
 import re
-import sys
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -13,7 +12,9 @@ from yt_dlp import YoutubeDL
 
 from voe_dl.abort import DownloadAbortedException, _global_stop_event
 from voe_dl.http_client import USER_AGENTS, get_browser_headers, session
+from voe_dl.logging_setup import logger
 from voe_dl.naming import extract_episode_tag, generate_custom_filename
+from voe_dl.progress import update_transfer
 from voe_dl.quality import select_source
 from voe_dl.sources import FALLBACK_SOURCE_METHODS, find_player_sources
 from voe_dl.sources.iframe_fallback import find_iframe_url
@@ -53,8 +54,8 @@ def list_dl(doc, args):
     if args.numbering and not title:
         title = "Episode"
 
-    print(f"Downloading {len(lines)} files in parallel with {args.workers} threads...")
-    print("[*] Press Ctrl+C to abort all downloads")
+    logger.info(f"Downloading {len(lines)} files in parallel with {args.workers} threads...")
+    logger.info("Press Ctrl+C to abort all downloads")
 
     future_to_link = {}
     executor = None
@@ -96,29 +97,29 @@ def list_dl(doc, args):
                     completed.add(future)
                     if result:
                         success_count += 1
-                        print(f"[*] Download {success_count} / {total} completed successfully.")
-                        print(f"[*] Link: '{future_to_link[future]}'")
+                        logger.info(f"Download {success_count} / {total} completed successfully.")
+                        logger.debug(f"Link: '{future_to_link[future]}'")
                     else:
                         failed_count += 1
-                        print(f"[!] Download failed (failed {failed_count}): {future_to_link[future]}", file=sys.stderr)
+                        logger.error(f"Download failed (failed {failed_count}): {future_to_link[future]}")
                 except concurrent.futures.CancelledError:
                     # Future was cancelled due to abort - this is expected
                     completed.add(future)
                 except Exception as e:
                     completed.add(future)
                     failed_count += 1
-                    print(f"[!] Error downloading file (failed {failed_count}): {e}", file=sys.stderr)
-                    print(f"[!] Link: '{future_to_link[future]}'")
+                    logger.error(f"Error downloading file (failed {failed_count}): {e}")
+                    logger.debug(f"Link: '{future_to_link[future]}'")
 
         # If abort was triggered, cancel all pending futures
         if _global_stop_event.is_set():
-            print("[*] Cancelling pending downloads...")
+            logger.info("Cancelling pending downloads...")
             for future in futures:
                 if future not in completed:
                     future.cancel()
 
     except KeyboardInterrupt:
-        print("\n[!] KeyboardInterrupt - Aborting all downloads...")
+        logger.info("\nKeyboardInterrupt - Aborting all downloads...")
         _global_stop_event.set()
     finally:
         if executor:
@@ -155,27 +156,31 @@ def _find_script_redirect(soup, url):
 
 
 def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
-    """
-    Download a video from the given URL.
+    display = getattr(args, 'progress_display', None)
+    if display is None:
+        return _download(url, args, stop_event, visited_urls, redirect_depth, None)
+    label = getattr(args, 'name', None) or str(url).split('?')[0].rstrip('/').rsplit('/', 1)[-1]
+    task = display.add_task(label, total=None, stage='Resolving')
+    try:
+        return _download(url, args, stop_event, visited_urls, redirect_depth, task)
+    finally:
+        display.remove_task(task)
 
-    Args:
-        url: The URL to download from
-        args: Parsed command line arguments
-        stop_event: Optional threading.Event() to signal abort
-    """
+
+def _download(url, args, stop_event, visited_urls, redirect_depth, task):
     # Check if abort was requested before starting
     if stop_event and stop_event.is_set():
-        print(f"[!] Download aborted before starting: {url}")
+        logger.info(f"Download aborted before starting: {url}")
         return False
 
     URL = str(url)
     if visited_urls is None:
         visited_urls = set()
     if URL in visited_urls:
-        print(f"[!] Redirect loop detected, already visited: {URL}")
+        logger.error(f"Redirect loop detected, already visited: {URL}")
         return False
     if redirect_depth > 10:
-        print(f"[!] Too many redirects while resolving: {URL}")
+        logger.error(f"Too many redirects while resolving: {URL}")
         return False
     visited_urls.add(URL)
     custom_name = args.name if hasattr(args, 'name') else None
@@ -184,7 +189,7 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
     # Add a small random delay to mimic human behavior
     for _ in range(10):  # Split sleep into smaller chunks for responsiveness
         if stop_event and stop_event.is_set():
-            print(f"[!] Download aborted during initial delay: {url}")
+            logger.info(f"Download aborted during initial delay: {url}")
             return
         time.sleep(random.uniform(0.1, 0.3))
 
@@ -194,7 +199,7 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
     try:
         # Check abort before making request
         if stop_event and stop_event.is_set():
-            print(f"[!] Download aborted: {url}")
+            logger.info(f"Download aborted: {url}")
             return False
 
         # Use the session for persistent cookies
@@ -205,22 +210,22 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
                 match = re.fullmatch(r"(/(?:e/)?[a-z0-9]{12})/[^/]+/?", parts.path)
                 if match:
                     short_url = parts._replace(path=match.group(1), fragment="").geturl()
-                    print("[*] Filename URL returned 404. Retrying with the VOE file ID.")
-                    return download(short_url, args, stop_event, visited_urls, redirect_depth + 1)
+                    logger.debug("Filename URL returned 404. Retrying with the VOE file ID.")
+                    return _download(short_url, args, stop_event, visited_urls, redirect_depth + 1, task)
         html_page.raise_for_status()  # Raise exception for 4XX/5XX responses
 
         # Check abort after request
         if stop_event and stop_event.is_set():
-            print(f"[!] Download aborted after page fetch: {url}")
+            logger.info(f"Download aborted after page fetch: {url}")
             return
 
         # Handle cloudflare or other protection
         if html_page.status_code == 403 or "captcha" in html_page.text.lower():
-            print(f"[!] Access denied or captcha detected for {URL}. Trying with different headers...")
+            logger.warning(f"Access denied or captcha detected for {URL}. Trying with different headers...")
             # Try again with different headers after a delay
             for _ in range(10):
                 if stop_event and stop_event.is_set():
-                    print(f"[!] Download aborted during retry delay: {url}")
+                    logger.info(f"Download aborted during retry delay: {url}")
                     return
                 time.sleep(random.uniform(0.3, 0.5))
             headers = get_browser_headers(URL)
@@ -236,8 +241,8 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
         if not source_json:
             redirect_url = _find_script_redirect(soup, page_url)
             if redirect_url:
-                print(f"[*] Detected redirect to: {redirect_url}")
-                return download(redirect_url, args, stop_event, visited_urls, redirect_depth + 1)
+                logger.debug(f"Detected redirect to: {redirect_url}")
+                return _download(redirect_url, args, stop_event, visited_urls, redirect_depth + 1, task)
 
         # Try multiple methods to find the title
         name = None
@@ -255,13 +260,13 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
             # Clean the filename to avoid issues
             name = re.sub(r'[\\/*?:"<>|]', "_", name)
             name = name.replace(" ", "_")
-            print("Name of file: " + name)
+            logger.debug("Name of file: " + name)
         else:
-            print("Could not find the name of the file. Using default name.")
+            logger.info("Could not find the name of the file. Using default name.")
             name = URL.split("/")[-1]  # Use the last part of the URL as the default file name
             if not name or name == "":
                 name = f"download_{int(time.time())}"
-            print("Using default file name: " + name)
+            logger.debug("Using default file name: " + name)
 
         # Enhanced source detection - try each method in turn until one succeeds
         if not source_json:
@@ -274,31 +279,31 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
         if not source_json:
             iframe_url = find_iframe_url(soup, page_url)
             if iframe_url:
-                print(f"[*] Found iframe, following to: {iframe_url}")
-                return download(iframe_url, args, stop_event, visited_urls, redirect_depth + 1)
+                logger.debug(f"Found iframe, following to: {iframe_url}")
+                return _download(iframe_url, args, stop_event, visited_urls, redirect_depth + 1, task)
 
         if not source_json:
-            print("[!] Could not find sources in the page. The site structure might have changed.")
-            print("[*] Dumping page content for debugging...")
+            logger.error("Could not find sources in the page. The site structure might have changed.")
+            logger.debug("Dumping page content for debugging...")
             with open(f"debug_page_{int(time.time())}.html", "w", encoding="utf-8") as f:
                 f.write(html_page.text)
-            print(f"[*] Page content saved for debugging")
+            logger.debug(f"Page content saved for debugging")
             return False
 
         # Process the found sources
         try:
             if isinstance(source_json, str):
-                print(f"[!] source_json is a string. Wrapping it in a dictionary.")
+                logger.debug(f"source_json is a string. Wrapping it in a dictionary.")
                 source_json = {"mp4": source_json}
 
             if not isinstance(source_json, dict):
-                print(f"[!] Unexpected source_json format: {type(source_json)}")
-                print(f"[!] source_json content: {source_json}")
+                logger.error(f"Unexpected source_json format: {type(source_json)}")
+                logger.debug(f"source_json content: {source_json}")
                 return
 
             kind, link = select_source(source_json, page_url, best, headers, getattr(args, 'proxy', None))
             if not link:
-                print(f"[!] No downloadable source among {list(source_json)}")
+                logger.error(f"No downloadable source among {list(source_json)}")
                 return False
 
             basename, ext = os.path.splitext(name)
@@ -311,21 +316,28 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
             if stop_event and stop_event.is_set():
                 return False
             if dry_run:
-                print(f"[Dry Run] Would download: {link} to {name}")
+                logger.info(f"Would download: {link} to {name}")
                 return True
 
             partials = getattr(args, 'partials', None)
+
+            if task is not None:
+                args.progress_display.update(task, description=name, stage='Downloading')
 
             def progress_hook(progress):
                 if stop_event and stop_event.is_set():
                     if partials is not None:
                         partials.record(progress)
                     raise DownloadAbortedException("Download aborted by user")
+                if task is not None:
+                    update_transfer(args.progress_display, task, progress)
 
-            print(f"[*] Downloading {kind.upper()} stream: {link}")
+            logger.info(f"Downloading {kind.upper()} to {name}")
             ydl_opts = {
                 'outtmpl': os.path.join(args.output_dir, name),
-                'quiet': False,
+                'quiet': True,
+                'noprogress': True,
+                'logger': logger,
                 'no_warnings': False,
                 'http_headers': headers,
                 'progress_hooks': [progress_hook],
@@ -336,19 +348,19 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
                 'retry_sleep_functions': STREAM_RETRY_SLEEP_FUNCTIONS,
             }
             with YoutubeDL(ydl_opts) as ydl:
-                return ydl.download([link]) == 0
+                success = ydl.download([link]) == 0
+            if success:
+                logger.info(f"Saved {os.path.join(args.output_dir, name)}")
+            return success
         except KeyError as e:
-            print(f"[!] KeyError: {e}")
-            print("[!] Could not find downloadable URL. The site might have changed.")
-            print(f"Available keys in source_json: {list(source_json.keys())}")
+            logger.debug(f"KeyError: {e}")
+            logger.info("Could not find downloadable URL. The site might have changed.")
+            logger.debug(f"Available keys in source_json: {list(source_json.keys())}")
             return False
 
     except requests.exceptions.RequestException as e:
-        print(f"[!] Request error: {e}", file=sys.stderr)
+        logger.error(f"Request error: {e}")
         return False
     except Exception as e:
-        print(f"[!] Download error: {e}", file=sys.stderr)
+        logger.error(f"Download error: {e}")
         return False
-
-    print("\n")
-    return False

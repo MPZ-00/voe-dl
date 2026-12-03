@@ -3,6 +3,8 @@ import sys
 import threading
 from pathlib import Path
 
+from voe_dl.logging_setup import logger
+
 # Global stop event for handling Ctrl+C across all threads
 _global_stop_event = threading.Event()
 
@@ -14,9 +16,7 @@ class DownloadAbortedException(Exception):
 
 def signal_handler(signum, frame):
     """Handle Ctrl+C signal"""
-    print("\n[!] Ctrl+C detected - Aborting all downloads...")
     _global_stop_event.set()
-    # Don't call sys.exit() here, let the main thread handle cleanup
 
 
 class PartialFiles:
@@ -69,13 +69,13 @@ def prompt_partial_file_cleanup(partials):
     files = partials.remaining()
     if not files:
         return
-    print(f"\n[?] Keep {len(files)} temporary download file(s) for resume?")
+    print(f"\nKeep {len(files)} temporary download file(s) for resume?")
     try:
         if input("[K]eep / [D]elete (default K): ").strip().upper() == 'D':
             for path in files:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError as error:
-                    print(f"[!] Could not remove {path}: {error}", file=sys.stderr)
+                    logger.error(f"Could not remove {path}: {error}")
     except (EOFError, KeyboardInterrupt):
         pass

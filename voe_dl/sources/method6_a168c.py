@@ -3,12 +3,13 @@ import json
 import re
 
 from voe_dl.decoding import clean_base64
+from voe_dl.logging_setup import logger
 
 
 def find_sources(soup, html_text, url):
     """Method 6: Look for a168c encoded sources."""
     source_json = None
-    print("[*] Searching for a168c encoded sources...")
+    logger.debug("Searching for a168c encoded sources...")
 
     # Robust pattern to capture long base64 string inside script tags
     a168c_script_pattern = r"a168c\s*=\s*'([^']+)'"
@@ -26,12 +27,12 @@ def find_sources(soup, html_text, url):
 
                 if 'direct_access_url' in parsed:
                     source_json = {"mp4": parsed['direct_access_url']}
-                    print("[+] Found direct .mp4 URL in JSON.")
+                    logger.debug("Found direct .mp4 URL in JSON.")
                 elif 'source' in parsed:
                     source_json = {"hls": parsed['source']}
-                    print("[+] Found fallback .m3u8 URL in JSON.")
+                    logger.debug("Found fallback .m3u8 URL in JSON.")
             except json.JSONDecodeError:
-                print("[-] Decoded string is not valid JSON. Trying fallback regex search...")
+                logger.debug("Decoded string is not valid JSON. Trying fallback regex search...")
 
                 # If it's not JSON, fallback to pattern search
                 mp4_match = re.search(r'(https?://[^\s"]+\.mp4[^\s"]*)', decoded)
@@ -39,10 +40,10 @@ def find_sources(soup, html_text, url):
 
                 if mp4_match:
                     source_json = {"mp4": mp4_match.group(1)}
-                    print("[+] Found base64 encoded MP4 URL.")
+                    logger.debug("Found base64 encoded MP4 URL.")
                 elif m3u8_match:
                     source_json = {"hls": m3u8_match.group(1)}
-                    print("[+] Found base64 encoded HLS (m3u8) URL.")
+                    logger.debug("Found base64 encoded HLS (m3u8) URL.")
         except Exception as e:
-            print(f"[!] Failed to decode a168c string: {e}")
+            logger.debug(f"Failed to decode a168c string: {e}")
     return source_json

@@ -1,12 +1,13 @@
 import re
 
 from voe_dl.decoding import deobfuscate_embedded_json
+from voe_dl.logging_setup import logger
 
 
 def find_sources(soup, html_text, url, include_alternatives=False):
     """Method 8: Obfuscated JSON in <script type="application/json"> tags."""
     source_json = None
-    print("[*] Searching for obfuscated JSON sources…")
+    logger.debug("Searching for obfuscated JSON sources…")
     app_json_scripts = soup.find_all("script", attrs={"type": "application/json"})
     for js in app_json_scripts:
         if not js.string:
@@ -23,10 +24,10 @@ def find_sources(soup, html_text, url, include_alternatives=False):
                     source_json = {"mp4": direct.strip()}
                     if include_alternatives and isinstance(stream, str) and stream.strip():
                         source_json["hls"] = stream.strip()
-                    print("[+] Found direct .mp4 URL in obfuscated JSON")
+                    logger.debug("Found direct .mp4 URL in obfuscated JSON")
                 elif isinstance(stream, str) and stream.strip():
                     source_json = {"hls": stream.strip()}
-                    print("[+] Found .m3u8 URL in obfuscated JSON")
+                    logger.debug("Found .m3u8 URL in obfuscated JSON")
                 else:
                     source_json = {
                         k: result[k].strip() for k in ("mp4", "hls")
@@ -34,7 +35,7 @@ def find_sources(soup, html_text, url, include_alternatives=False):
                         and (k != 'mp4' or result.get('direct_access_allowed') is not False)
                     }
                     if source_json:
-                        print("[+] Found media URL in obfuscated JSON")
+                        logger.debug("Found media URL in obfuscated JSON")
             elif isinstance(result, str):
                 mp4_m = re.search(r'(https?://[^\s"]+\.mp4[^\s"]*)', result)
                 m3u8_m = re.search(r'(https?://[^\s"]+\.m3u8[^\s"]*)', result)
@@ -45,9 +46,9 @@ def find_sources(soup, html_text, url, include_alternatives=False):
                 elif m3u8_m:
                     source_json = {"hls": m3u8_m.group(0)}
                 if source_json:
-                    print("[+] Extracted media link from obfuscated JSON string")
+                    logger.debug("Extracted media link from obfuscated JSON string")
         except Exception as e:
-            print(f"[!] Error parsing obfuscated JSON result: {e}")
+            logger.debug(f"Error parsing obfuscated JSON result: {e}")
         if source_json:
             break
     return source_json

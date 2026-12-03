@@ -1,4 +1,5 @@
 from voe_dl.bait import is_bait_source
+from voe_dl.logging_setup import logger
 
 
 def find_sources(soup, html_text, url):
@@ -9,9 +10,9 @@ def find_sources(soup, html_text, url):
         src = video.get("src")
         if src:
             if is_bait_source(src):
-                print(f"[!] Ignoring bait source: {src}")
+                logger.debug(f"Ignoring bait source: {src}")
                 continue
-            print(f"[+] Found direct video source: {src}")
+            logger.debug(f"Found direct video source: {src}")
             source_json = {"mp4": src}
             break
 
@@ -22,7 +23,7 @@ def find_sources(soup, html_text, url):
                 src = source_tag.get("src")
                 if src:
                     if is_bait_source(src):
-                        print(f"[!] Ignoring bait source: {src}")
+                        logger.debug(f"Ignoring bait source: {src}")
                         continue
                     type_attr = source_tag.get("type", "")
                     if "mp4" in type_attr:
@@ -31,7 +32,7 @@ def find_sources(soup, html_text, url):
                         source_json = {"hls": src}
                     else:
                         source_json = {"mp4": src}  # Default to mp4
-                    print(f"[+] Found video source from source tag: {src}")
+                    logger.debug(f"Found video source from source tag: {src}")
                     break
 
         if source_json:

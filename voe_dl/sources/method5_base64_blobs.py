@@ -1,6 +1,8 @@
 import base64
 import re
 
+from voe_dl.logging_setup import logger
+
 
 def find_sources(soup, html_text, url):
     """Method 5: Look for base64 encoded sources."""
@@ -12,11 +14,11 @@ def find_sources(soup, html_text, url):
             decoded = base64.b64decode(match).decode('utf-8')
             if '.mp4' in decoded:
                 source_json = {"mp4": decoded}
-                print(f"[+] Found base64 encoded MP4 URL")
+                logger.debug(f"Found base64 encoded MP4 URL")
                 break
             elif '.m3u8' in decoded:
                 source_json = {"hls": decoded}
-                print(f"[+] Found base64 encoded HLS URL")
+                logger.debug(f"Found base64 encoded HLS URL")
                 break
         except:
             continue

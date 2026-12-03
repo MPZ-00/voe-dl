@@ -1,6 +1,8 @@
 import base64
 import json
 
+from voe_dl.logging_setup import logger
+
 
 def _rot13(text: str) -> str:
     """Apply ROT13 cipher (letters only)."""
@@ -72,5 +74,5 @@ def clean_base64(s):
         base64.b64decode(s, validate=True)
         return s
     except (base64.binascii.Error, ValueError) as e:
-        print(f"[!] Invalid base64 string: {e}")
+        logger.debug(f"Invalid base64 string: {e}")
         return None

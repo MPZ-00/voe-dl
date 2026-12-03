@@ -1,5 +1,7 @@
 import json
 
+from voe_dl.logging_setup import logger
+
 
 def find_sources(soup, html_text, url):
     """Method 2: Look for script tags with sources."""
@@ -53,12 +55,12 @@ def find_sources(soup, html_text, url):
                         # Try to parse the JSON
                         try:
                             source_json = json.loads(json_str)
-                            print(f"[+] Found sources using pattern: {pattern}")
+                            logger.debug(f"Found sources using pattern: {pattern}")
                             break
                         except json.JSONDecodeError:
                             pass
                 except Exception as e:
-                    print(f"[!] Error extracting sources from script: {e}")
+                    logger.debug(f"Error extracting sources from script: {e}")
 
         if source_json:
             break
