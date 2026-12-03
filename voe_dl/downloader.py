@@ -101,14 +101,14 @@ def list_dl(doc, args):
                         print(f"[*] Link: '{future_to_link[future]}'")
                     else:
                         failed_count += 1
-                        print(f"[!] Download failed (failed {failed_count}): {future_to_link[future]}")
+                        print(f"[!] Download failed (failed {failed_count}): {future_to_link[future]}", file=sys.stderr)
                 except concurrent.futures.CancelledError:
                     # Future was cancelled due to abort - this is expected
                     completed.add(future)
                 except Exception as e:
                     completed.add(future)
                     failed_count += 1
-                    print(f"[!] Error downloading file (failed {failed_count}): {e}")
+                    print(f"[!] Error downloading file (failed {failed_count}): {e}", file=sys.stderr)
                     print(f"[!] Link: '{future_to_link[future]}'")
 
         # If abort was triggered, cancel all pending futures
@@ -125,6 +125,7 @@ def list_dl(doc, args):
         if executor:
             # Queued workers check the stop event on entry. Wait for active file handles to close.
             executor.shutdown(wait=True)
+    return success_count == len(lines) and not _global_stop_event.is_set()
 
 
 def _find_script_redirect(soup, url):
@@ -338,11 +339,11 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
                 'proxy': args.proxy,
                 'retries': STREAM_RETRY_COUNT,
                 'fragment_retries': STREAM_RETRY_COUNT,
+                'skip_unavailable_fragments': False,
                 'retry_sleep_functions': STREAM_RETRY_SLEEP_FUNCTIONS,
             }
             with YoutubeDL(ydl_opts) as ydl:
-                ydl.download([link])
-                return True
+                return ydl.download([link]) == 0
         except KeyError as e:
             print(f"[!] KeyError: {e}")
             print("[!] Could not find downloadable URL. The site might have changed.")
@@ -350,10 +351,10 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
             return False
 
     except requests.exceptions.RequestException as e:
-        print(f"[!] Request error: {e}")
+        print(f"[!] Request error: {e}", file=sys.stderr)
         return False
     except Exception as e:
-        print(f"[!] Unexpected error: {e}")
+        print(f"[!] Download error: {e}", file=sys.stderr)
         return False
 
     print("\n")

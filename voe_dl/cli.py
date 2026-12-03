@@ -56,8 +56,11 @@ def main():
 
     # validate output directory
     if not os.path.isdir(args.output_dir):
-        print(f"The output directory \"{args.output_dir}\" is not a valid folder.")
-        quit()
+        print(f"The output directory \"{args.output_dir}\" is not a valid folder.", file=sys.stderr)
+        return 2
+    if args.is_list and args.workers < 1:
+        print("The worker count must be at least one.", file=sys.stderr)
+        return 2
 
     # assign proxy to requests session
     if args.proxy:
@@ -71,19 +74,28 @@ def main():
                 "https": args.proxy,
             }
         else:
-            print("Proxy url is invalid. Use -h for Help")  # advise the user that the proxy url is invalid
-            quit()
+            print("Proxy url is invalid. Use -h for Help", file=sys.stderr)
+            return 2
 
-    args.partials = None if args.dry_run or PIPED else PartialFiles(args.output_dir)
+    args.partials = None
+    success = False
     try:
+        if not (args.dry_run or PIPED):
+            args.partials = PartialFiles(args.output_dir)
         if args.is_list:
-            list_dl(args.target, args)
+            success = list_dl(args.target, args)
         else:
             print("[*] Press Ctrl+C to abort download")
-            if not download(args.target, args, _global_stop_event):
-                print("[!] Download did not complete successfully.")
+            success = download(args.target, args, _global_stop_event)
+            if not success:
+                print("[!] Download did not complete successfully.", file=sys.stderr)
     except KeyboardInterrupt:
         _global_stop_event.set()
+    except (OSError, UnicodeError) as error:
+        print(f"[!] {error}", file=sys.stderr)
     finally:
         if _global_stop_event.is_set():
             prompt_partial_file_cleanup(args.partials)
+    if _global_stop_event.is_set():
+        return 130
+    return 0 if success else 1

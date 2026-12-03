@@ -131,6 +131,10 @@ voe-dl -l links.txt --dry-run
 ### Aborting Downloads
 Press `Ctrl+C` to stop downloads. In a terminal, you can keep or delete new partial files from the interrupted transfers. Press Enter to keep them for resume. Earlier partial files are preserved.
 
+### Exit Status
+
+The CLI exits with `0` on success, `1` when a download or list read fails, `2` for invalid command-line arguments, and `130` after Ctrl+C. A batch returns `1` if any requested download fails.
+
 ### Piped Output
 When stdout is piped, `voe-dl` resolves the video and prints only the direct download link instead of downloading it:
 ```bash
