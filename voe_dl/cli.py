@@ -45,6 +45,8 @@ def parse_arguments():
     parser.add_argument("--numbering", action="store_true", help="Add S01E01-style numbering based on line order")
     parser.add_argument("--dry-run", action="store_true", help="Print actions without downloading")
     parser.add_argument("--force-download", action="store_true", help="Download normally when stdout is piped or captured")
+    parser.add_argument("--quality", choices=("auto", "best"), default="auto",
+                        help="Use player defaults (auto) or compare video resolution (best)")
     return parser.parse_args()
 
 

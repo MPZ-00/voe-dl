@@ -1,4 +1,3 @@
-import base64
 import copy
 import concurrent.futures
 import os
@@ -15,6 +14,7 @@ from yt_dlp import YoutubeDL
 from voe_dl.abort import DownloadAbortedException, _global_stop_event
 from voe_dl.http_client import USER_AGENTS, get_browser_headers, session
 from voe_dl.naming import extract_episode_tag, generate_custom_filename
+from voe_dl.quality import select_source
 from voe_dl.sources import FALLBACK_SOURCE_METHODS, find_player_sources
 from voe_dl.sources.iframe_fallback import find_iframe_url
 
@@ -231,7 +231,8 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
         soup = BeautifulSoup(html_page.content, 'html.parser')
 
         page_url = html_page.url or URL
-        source_json = find_player_sources(soup, html_page.text, page_url)
+        best = getattr(args, 'quality', 'auto') == 'best'
+        source_json = find_player_sources(soup, html_page.text, page_url, include_alternatives=best)
         if not source_json:
             redirect_url = _find_script_redirect(soup, page_url)
             if redirect_url:
@@ -295,18 +296,10 @@ def download(url, args, stop_event=None, visited_urls=None, redirect_depth=0):
                 print(f"[!] source_json content: {source_json}")
                 return
 
-            kind = next((key for key in ("mp4", "hls") if key in source_json), None)
-            if kind is None:
+            kind, link = select_source(source_json, page_url, best, headers, getattr(args, 'proxy', None))
+            if not link:
                 print(f"[!] No downloadable source among {list(source_json)}")
                 return False
-            link = source_json[kind]
-            if isinstance(link, str) and (link.startswith("eyJ") or re.match(r'^[A-Za-z0-9+/=]+$', link)):
-                try:
-                    link = base64.b64decode(link).decode("utf-8")
-                except (ValueError, UnicodeError) as error:
-                    print(f"[!] Failed to decode base64: {error}")
-            if link.startswith("//"):
-                link = "https:" + link
 
             basename, ext = os.path.splitext(name)
             ext = ext or ".mp4"

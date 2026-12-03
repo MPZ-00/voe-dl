@@ -3,7 +3,7 @@ import re
 from voe_dl.decoding import deobfuscate_embedded_json
 
 
-def find_sources(soup, html_text, url):
+def find_sources(soup, html_text, url, include_alternatives=False):
     """Method 8: Obfuscated JSON in <script type="application/json"> tags."""
     source_json = None
     print("[*] Searching for obfuscated JSON sources…")
@@ -21,6 +21,8 @@ def find_sources(soup, html_text, url):
                 stream = result.get('source')
                 if result.get('direct_access_allowed') is not False and isinstance(direct, str) and direct.strip():
                     source_json = {"mp4": direct.strip()}
+                    if include_alternatives and isinstance(stream, str) and stream.strip():
+                        source_json["hls"] = stream.strip()
                     print("[+] Found direct .mp4 URL in obfuscated JSON")
                 elif isinstance(stream, str) and stream.strip():
                     source_json = {"hls": stream.strip()}
@@ -29,6 +31,7 @@ def find_sources(soup, html_text, url):
                     source_json = {
                         k: result[k].strip() for k in ("mp4", "hls")
                         if isinstance(result.get(k), str) and result[k].strip()
+                        and (k != 'mp4' or result.get('direct_access_allowed') is not False)
                     }
                     if source_json:
                         print("[+] Found media URL in obfuscated JSON")
@@ -37,6 +40,8 @@ def find_sources(soup, html_text, url):
                 m3u8_m = re.search(r'(https?://[^\s"]+\.m3u8[^\s"]*)', result)
                 if mp4_m:
                     source_json = {"mp4": mp4_m.group(0)}
+                    if include_alternatives and m3u8_m:
+                        source_json["hls"] = m3u8_m.group(0)
                 elif m3u8_m:
                     source_json = {"hls": m3u8_m.group(0)}
                 if source_json:

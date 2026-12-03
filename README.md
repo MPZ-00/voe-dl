@@ -122,6 +122,10 @@ Set the number of parallel workers (default is 4):
 voe-dl -l links.txt -w 8
 ```
 
+### Video Quality
+
+Use `--quality best` to compare an available direct MP4 and HLS playlist by video resolution using ffprobe. The higher measured resolution wins. If neither source can be measured or ffprobe is unavailable, the playlist is preferred. The default `--quality auto` uses the player settings without probing.
+
 ### Dry Run Mode
 Test the download process without actually downloading:
 ```bash
